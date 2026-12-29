@@ -1,0 +1,1470 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>逻辑沙盒 · Logic Box</title>
+<style>
+  :root{
+    --bg:#0b1018;
+    --panel:#111a25;
+    --line:#26364a;
+    --txt:#c6d5e6;
+    --dim:#6d8199;
+    --on:#2dd4bf;
+    --sel:#fbbf24;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--txt);}
+  body{
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;
+    touch-action:none;
+  }
+  #stage{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:default;}
+
+  /* ---------- 工具栏 ---------- */
+  #bar{
+    position:fixed;left:0;right:0;top:0;z-index:20;
+    display:flex;align-items:center;gap:6px;
+    padding:8px calc(10px + env(safe-area-inset-right)) 8px calc(10px + env(safe-area-inset-left));
+    background:rgba(13,20,30,.92);
+    border-bottom:1px solid var(--line);
+    backdrop-filter:blur(10px);
+  }
+  .picks{
+    display:flex;align-items:center;gap:4px;flex:1 1 auto;min-width:0;
+    overflow-x:auto;white-space:nowrap;scrollbar-width:none;
+  }
+  .picks::-webkit-scrollbar{display:none;}
+  .tools{
+    display:flex;align-items:center;gap:4px;flex:0 0 auto;
+    padding-left:8px;border-left:1px solid var(--line);
+    overflow-x:auto;scrollbar-width:none;
+  }
+  .tools::-webkit-scrollbar{display:none;}
+  #bar .grp{
+    font-size:10px;letter-spacing:2px;color:var(--dim);
+    padding:0 6px 0 10px;flex:0 0 auto;
+  }
+  #bar .grp:first-child{padding-left:0;}
+  #bar button{
+    flex:0 0 auto;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+    min-width:52px;height:46px;padding:2px 8px;
+    border-radius:9px;border:1px solid var(--line);
+    background:#131c27;color:var(--txt);
+    cursor:pointer;transition:.15s;font-family:inherit;
+  }
+  #bar button:hover{background:#1a2634;border-color:#3a5170;}
+  #bar button.active{background:#0f2d33;border-color:var(--on);color:#8ef4e5;}
+  #bar button b{font-size:14px;font-weight:600;line-height:1;font-family:ui-monospace,Consolas,monospace;}
+  #bar button i{font-size:9.5px;font-style:normal;color:var(--dim);line-height:1;}
+  #bar button.active i{color:#5fd8c9;}
+  .spacer{flex:0 0 auto;width:8px;}
+  #bar .tool{min-width:44px;}
+  #bar .tool b{font-size:15px;}
+
+  /* ---------- 底部提示 ---------- */
+  #tip{
+    position:fixed;left:0;right:0;bottom:0;z-index:20;
+    display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+    padding:9px calc(12px + env(safe-area-inset-right)) calc(9px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+    background:rgba(13,20,30,.92);
+    border-top:1px solid var(--line);
+    font-size:11px;color:var(--dim);
+    backdrop-filter:blur(10px);
+  }
+  #tip b{color:#9fb3c8;font-weight:500;}
+  #tip .k{
+    display:inline-block;padding:1px 5px;border-radius:4px;font-size:10px;
+    background:#182432;border:1px solid var(--line);color:#9fb3c8;
+    font-family:ui-monospace,Consolas,monospace;
+  }
+  #stat{margin-left:auto;color:#4d6b85;font-variant-numeric:tabular-nums;}
+
+  /* ---------- 移动端 ---------- */
+  @media (max-width:640px){
+    #tip{font-size:10px;gap:10px;}
+    #tip .kbd-tip{display:none;}
+    #bar{flex-wrap:wrap;gap:4px;}
+    .tools{order:-1;width:100%;padding-left:0;border-left:none;justify-content:space-between;}
+    .picks{width:100%;flex:0 0 100%;}
+    #bar button{min-width:46px;height:42px;padding:2px 6px;}
+    #bar button b{font-size:12px;}
+    #bar button i{font-size:9px;}
+    #bar .grp{padding:0 2px 0 6px;font-size:9px;}
+  }
+
+  /* ---------- SVG 样式 ---------- */
+  .node{cursor:move;transition:opacity .18s;}
+  .node .body{fill:#151f2b;stroke:var(--c,#33485e);stroke-width:1.5;transition:stroke .15s;}
+  .node.hot .body{filter:drop-shadow(0 0 7px rgba(45,212,191,.7));}
+  .node.sel .body{stroke:var(--sel);stroke-width:2;filter:drop-shadow(0 0 6px rgba(251,191,36,.5));}
+  .node .tagbar{fill:var(--c,#3a5068);}
+  .node.dim{opacity:.34;}
+  .node .sym{
+    fill:#c2d4e6;font-size:15px;text-anchor:middle;dominant-baseline:central;
+    font-family:ui-monospace,Consolas,monospace;pointer-events:none;
+  }
+  .node .sym.sm{font-size:11px;}
+  .node .tag{
+    fill:#8098b2;font-size:9px;text-anchor:middle;dominant-baseline:central;
+    letter-spacing:.5px;pointer-events:none;
+  }
+  .pin{fill:#1a2532;stroke:#3f5872;stroke-width:1.2;transition:.12s;}
+  .pin.wired{fill:#2f5c7a;stroke:#4a7fa5;}
+  .pin.in.target{fill:rgba(251,191,36,.3);stroke:var(--sel);stroke-width:2;}
+  .pin:hover{fill:var(--sel);stroke:var(--sel);}
+  .pin.hot{fill:var(--sel);stroke:var(--sel);}
+  .wire{
+    fill:none;stroke:#22394f;stroke-width:1.8;
+    stroke-linecap:round;stroke-linejoin:round;
+    transition:stroke-width .12s;
+  }
+  .wire.on{stroke:var(--on);}
+  .wire.clk{stroke-dasharray:6 4;}
+  .wire.clk.on{stroke:#f0b429;}
+  .wire.hl{stroke-width:3;}
+  .wire.hl:not(.on){stroke:#7d97b3;}
+  .wire.selw{stroke:var(--sel);stroke-width:3;filter:drop-shadow(0 0 7px rgba(251,191,36,.7));}
+  .wire-hit{
+    fill:none;stroke:transparent;stroke-width:16;
+    pointer-events:stroke;cursor:pointer;
+  }
+  .lamp{fill:#16202c;stroke:#3f5872;stroke-width:1.5;}
+  .lamp.on{fill:var(--on);stroke:#7cf5e4;}
+  .seg{fill:#16202c;transition:fill .04s;}
+  .seg.on{fill:var(--on);}
+  .ghost{fill:none;stroke:var(--sel);stroke-width:1.5;stroke-dasharray:5 5;}
+  .marquee{fill:rgba(251,191,36,.08);stroke:var(--sel);stroke-width:1;stroke-dasharray:4 4;}
+  .btn-hit{fill:transparent;}
+</style>
+</head>
+<body>
+
+<svg id="stage" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M24 0L0 0 0 24" fill="none" stroke="#1c2b3a" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect id="gridRect" x="-20000" y="-20000" width="40000" height="40000" fill="url(#grid)"/>
+  <g id="world">
+    <g id="wireLayer"></g>
+    <g id="nodeLayer"></g>
+    <g id="previewLayer"></g>
+  </g>
+</svg>
+<div id="bar"></div>
+
+<div id="tip">
+  <span><b>拖动</b>元件移动 · <b>从圆点拖出</b>连线 · <b>点线</b>选中，<b>双击</b>断开</span>
+  <span class="kbd-tip"><span class="k">Del</span> 删除 · <span class="k">Shift</span>+拖动 框选 · <span class="k">Ctrl</span>+<span class="k">G</span> 封装 · <span class="k">Ctrl</span>+<span class="k">C</span>/<span class="k">V</span> 复制</span>
+  <span id="stat"></span>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+const NS = 'http://www.w3.org/2000/svg';
+const stage = document.getElementById('stage');
+const world = document.getElementById('world');
+const wireLayer = document.getElementById('wireLayer');
+const nodeLayer = document.getElementById('nodeLayer');
+const previewLayer = document.getElementById('previewLayer');
+const bar = document.getElementById('bar');
+const statEl = document.getElementById('stat');
+
+/* ================= 元件定义 ================= */
+const T = {
+  INPUT:{ w:56, h:48, ins:0, outs:1, label:'开关', icon:'0/1' },
+  CLOCK:{ w:66, h:48, ins:0, outs:1, label:'时钟', icon:'CLK' },
+  AND:  { w:56, h:54, ins:2, outs:1, sym:'&',    label:'与',   icon:'&' },
+  OR:   { w:56, h:54, ins:2, outs:1, sym:'≥1',   label:'或',   icon:'≥1' },
+  NOT:  { w:56, h:54, ins:1, outs:1, sym:'1',    label:'非',   icon:'1' },
+  XOR:  { w:56, h:54, ins:2, outs:1, sym:'=1',   label:'异或', icon:'=1' },
+  NAND: { w:56, h:54, ins:2, outs:1, sym:'&',    label:'与非', icon:'&̅', dot:1 },
+  NOR:  { w:56, h:54, ins:2, outs:1, sym:'≥1',   label:'或非', icon:'≥1̅', dot:1 },
+  DFF:  { w:70, h:62, ins:2, outs:1, sym:'D',    label:'触发器', icon:'DFF' },
+  LAMP: { w:48, h:48, ins:1, outs:0, label:'指示灯', icon:'●' },
+  SEG:  { w:74, h:92, ins:4, outs:0, label:'数码管', icon:'8' }
+};
+const TYPE_ORDER = ['INPUT','CLOCK','AND','OR','NOT','XOR','NAND','NOR','DFF','LAMP','SEG'];
+
+const SEG_MAP = {
+  0:[1,1,1,1,1,1,0], 1:[0,1,1,0,0,0,0], 2:[1,1,0,1,1,0,1],
+  3:[1,1,1,1,0,0,1], 4:[0,1,1,0,0,1,1], 5:[1,0,1,1,0,1,1],
+  6:[1,0,1,1,1,1,1], 7:[1,1,1,0,0,0,0], 8:[1,1,1,1,1,1,1],
+  9:[1,1,1,1,0,1,1], 10:[1,0,0,1,1,1,1], 11:[0,0,1,1,1,1,1],
+  12:[1,0,0,1,1,0,1], 13:[0,1,1,1,1,0,1], 14:[1,1,1,1,1,1,1], 15:[1,0,0,0,1,1,1]
+};
+
+/* ================= 状态 ================= */
+let nodes = [];
+let wires = [];
+let seq = 1;
+let panX = 0, panY = 0, scale = 1;
+
+let placing = null;
+let linking = null;
+let dragging = null;
+let panning = null;
+let marquee = null;
+let selected = new Set();
+let clipboard = null;
+let wiresDirty = true;
+let wseq = 1;
+let selectedWire = null;
+let lastWireTap = null;
+
+/* 触屏：多指缩放、多选模式 */
+let selectMode = false;
+let pointers = new Map();
+let pinch = null;
+
+const ITERS = 10;
+
+/* ================= 工具 ================= */
+const clamp = (v,a,b)=> v<a?a:(v>b?b:v);
+const snap = v => Math.round(v / 12) * 12;
+
+function mk(tag, attrs){
+  const e = document.createElementNS(NS, tag);
+  if(attrs) for(const k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+function nodeById(id){ return nodes.find(n => n.id === id); }
+function toWorld(clientX, clientY){
+  const r = stage.getBoundingClientRect();
+  return {
+    x: (clientX - r.left - panX) / scale,
+    y: (clientY - r.top - panY) / scale
+  };
+}
+function applyView(){
+  world.setAttribute('transform', 'translate(' + panX + ',' + panY + ') scale(' + scale + ')');
+  const g = document.getElementById('gridRect');
+  if(g){
+    g.setAttribute('width', 40000);
+    g.setAttribute('height', 40000);
+  }
+}
+
+/* 引脚位置（节点内坐标） */
+function sizeOf(n){
+  const t = T[n.type];
+  return { w: n.w || t.w, h: n.h || t.h };
+}
+function countIns(n){
+  return n.insN !== undefined ? n.insN : T[n.type].ins;
+}
+function countOuts(n){
+  return n.outsN !== undefined ? n.outsN : (T[n.type].outs || 0);
+}
+function pinLocal(n, kind, i){
+  const s = sizeOf(n);
+  if(kind === 'out'){
+    const c = countOuts(n) || 1;
+    return { x: s.w, y: s.h * (i + 1) / (c + 1) };
+  }
+  const c = countIns(n);
+  return { x: 0, y: s.h * (i + 1) / (c + 1) };
+}
+function pinWorld(n, kind, i){
+  const p = pinLocal(n, kind, i);
+  return { x: n.x + p.x, y: n.y + p.y };
+}
+
+/* ================= 建节点 ================= */
+function createNode(type, x, y){
+  const n = { id: 'n' + (seq++), type, x: snap(x), y: snap(y), in: [], out: [0], val: 0, q: 0, lastClk: 0, freq: 2 };
+  nodes.push(n);
+  return n;
+}
+
+/* ================= 求值 ================= */
+function innerFind(ins, id){
+  for(let i = 0; i < ins.nodes.length; i++) if(ins.nodes[i].id === id) return ins.nodes[i];
+  return null;
+}
+
+const SUB_ITERS = 4;
+
+function computeSub(n, now){
+  const ins = n.inside, def = n.defv;
+  if(!ins || !def){ n.out = []; return; }
+  for(let k = 0; k < SUB_ITERS; k++){
+    for(const nd of ins.nodes){
+      const c = countIns(nd);
+      if(nd.in.length !== c) nd.in = new Array(c).fill(0);
+      else for(let j = 0; j < c; j++) nd.in[j] = 0;
+    }
+    for(let i = 0; i < def.ins.length; i++){
+      const g = def.ins[i];
+      const ts = (g && g.targets) ? g.targets : [g];
+      for(let q = 0; q < ts.length; q++){
+        const nd = innerFind(ins, ts[q].node);
+        if(nd) nd.in[ts[q].port] = n.in[i] ? 1 : 0;
+      }
+    }
+    for(const w of ins.wires){
+      const s = innerFind(ins, w.f), d = innerFind(ins, w.t);
+      if(s && d) d.in[w.tp] = (s.out && s.out[w.fp || 0]) ? 1 : 0;
+    }
+    for(const nd of ins.nodes) compute(nd, now);
+  }
+  n.out = def.outs.map(function(p){
+    const nd = innerFind(ins, p.node);
+    return (nd && nd.out) ? (nd.out[p.port] || 0) : 0;
+  });
+}
+
+function compute(n, now){
+  switch(n.type){
+    case 'INPUT': n.out = [n.val ? 1 : 0]; break;
+    case 'CLOCK': {
+      const half = 1000 / (n.freq * 2);
+      n.out = [(Math.floor(now / half) % 2) ? 1 : 0];
+      break;
+    }
+    case 'AND':  n.out = [(n.in[0] && n.in[1]) ? 1 : 0]; break;
+    case 'OR':   n.out = [(n.in[0] || n.in[1]) ? 1 : 0]; break;
+    case 'NOT':  n.out = [n.in[0] ? 0 : 1]; break;
+    case 'XOR':  n.out = [(n.in[0] !== n.in[1]) ? 1 : 0]; break;
+    case 'NAND': n.out = [(n.in[0] && n.in[1]) ? 0 : 1]; break;
+    case 'NOR':  n.out = [(n.in[0] || n.in[1]) ? 0 : 1]; break;
+    case 'DFF': {
+      const d = n.in[0] ? 1 : 0, c = n.in[1] ? 1 : 0;
+      if(c === 1 && n.lastClk === 0) n.q = d;
+      n.lastClk = c;
+      n.out = [n.q];
+      break;
+    }
+    case 'SUB': computeSub(n, now); break;
+    default: n.out = [];
+  }
+}
+
+function evaluate(now, idx){
+  const N = nodes.length;
+  for(let k = 0; k < ITERS; k++){
+    for(let i = 0; i < N; i++){
+      const n = nodes[i];
+      const c = countIns(n);
+      if(n.in.length !== c){ n.in = new Array(c).fill(0); }
+      else { for(let j = 0; j < c; j++) n.in[j] = 0; }
+    }
+    for(let i = 0; i < wires.length; i++){
+      const w = wires[i];
+      const s = idx.get(w.f), d = idx.get(w.t);
+      if(!s || !d) continue;
+      d.in[w.tp] = (s.out && s.out[w.fp || 0]) ? 1 : 0;
+    }
+    for(let i = 0; i < N; i++) compute(nodes[i], now);
+  }
+}
+
+/* ================= 渲染 ================= */
+const CAT = { INPUT:'in', CLOCK:'in', DFF:'seq', LAMP:'out', SEG:'out', SUB:'seq' };
+
+const COLOR = {
+  INPUT:'#e0a83e', CLOCK:'#dd7b3a',
+  AND:'#4a9ee8', OR:'#38b0a8', NOT:'#93a3b6',
+  XOR:'#8b7ce8', NAND:'#3d78b8', NOR:'#2f8f88',
+  DFF:'#a95fd6', LAMP:'#46c470', SEG:'#2fa892',
+  SUB:'#d9a03a'
+};
+
+function buildNode(n){
+  const t = T[n.type];
+  const sz = sizeOf(n);
+  const cat = CAT[n.type] || 'logic';
+  const g = mk('g', { class: 'node cat-' + cat, 'data-id': n.id });
+  g.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
+  g.style.setProperty('--c', COLOR[n.type] || '#33485e');
+
+  g.appendChild(mk('rect', { class: 'body', x: 0, y: 0, width: sz.w, height: sz.h, rx: 8 }));
+  g.appendChild(mk('rect', { class: 'tagbar', x: 12, y: 0, width: Math.max(8, sz.w - 24), height: 3, rx: 1.5 }));
+
+  if(n.type === 'LAMP'){
+    n.elLamp = mk('circle', { class: 'lamp', cx: sz.w / 2, cy: sz.h / 2, r: 13 });
+    g.appendChild(n.elLamp);
+  }else if(n.type === 'SEG'){
+    n.elSegs = [];
+    const map = [
+      [22,14,30,5],[50,17,5,28],[50,44,5,28],[22,68,30,5],[19,44,5,28],[19,17,5,28],[22,41,30,5]
+    ];
+    for(let i = 0; i < 7; i++){
+      const sg = mk('rect', { class: 'seg', x: map[i][0], y: map[i][1], width: map[i][2], height: map[i][3], rx: 1.5 });
+      g.appendChild(sg);
+      n.elSegs.push(sg);
+    }
+  }else if(n.type === 'INPUT'){
+    const tx = mk('text', { class: 'sym', x: sz.w / 2, y: sz.h / 2 + 1 });
+    tx.textContent = '0';
+    g.appendChild(tx);
+    n.elText = tx;
+  }else if(n.type === 'CLOCK'){
+    const tx = mk('text', { class: 'sym sm', x: sz.w / 2, y: sz.h / 2 - 5 });
+    tx.textContent = n.freq + ' Hz';
+    g.appendChild(tx);
+    n.elText = tx;
+    const tl = mk('text', { class: 'tag', x: sz.w / 2, y: sz.h - 11 });
+    tl.textContent = 'CLOCK';
+    g.appendChild(tl);
+  }else if(n.type === 'DFF'){
+    const tx = mk('text', { class: 'sym', x: 22, y: sz.h / 2 });
+    tx.textContent = 'D';
+    g.appendChild(tx);
+    const tq = mk('text', { class: 'sym sm', x: sz.w - 14, y: sz.h / 2 });
+    tq.textContent = 'Q';
+    g.appendChild(tq);
+    const tri = mk('path', { d: 'M-2 ' + (sz.h * 2 / 3 - 5) + 'L8 ' + (sz.h * 2 / 3) + 'L-2 ' + (sz.h * 2 / 3 + 5) + 'Z', fill: '#3f5872' });
+    g.appendChild(tri);
+  }else if(n.type === 'SUB'){
+    const tx = mk('text', { class: 'sym sm', x: sz.w / 2, y: sz.h / 2 - 8 });
+    tx.textContent = n.name || '子电路';
+    g.appendChild(tx);
+    const tn = mk('text', { class: 'tag', x: sz.w / 2, y: sz.h / 2 + 10 });
+    tn.textContent = countIns(n) + ' 入 · ' + countOuts(n) + ' 出';
+    g.appendChild(tn);
+  }else{
+    const tx = mk('text', { class: 'sym', x: sz.w / 2, y: sz.h / 2 - 6 });
+    tx.textContent = t.sym;
+    g.appendChild(tx);
+    const tn = mk('text', { class: 'tag', x: sz.w / 2, y: sz.h - 11 });
+    tn.textContent = t.label;
+    g.appendChild(tn);
+    if(t.dot){
+      g.appendChild(mk('circle', { cx: sz.w + 3, cy: sz.h / 2, r: 3.5, fill: '#151f2b', stroke: 'var(--c)', 'stroke-width': 1.5 }));
+      n.dotOffset = 10;
+    }
+  }
+
+  // 输入引脚
+  const ni = countIns(n);
+  for(let i = 0; i < ni; i++){
+    const p = pinLocal(n, 'in', i);
+    g.appendChild(mk('circle', { class: 'pin in', cx: p.x, cy: p.y, r: 5.5, 'data-pin': i }));
+  }
+  // 输出引脚
+  const no = countOuts(n);
+  for(let i = 0; i < no; i++){
+    const p = pinLocal(n, 'out', i);
+    const ox = n.dotOffset || 0;
+    g.appendChild(mk('circle', { class: 'pin out', cx: p.x + ox, cy: p.y, r: 5.5, 'data-pin': i }));
+  }
+
+  n.el = g;
+  return g;
+}
+
+function routePath(a, b){
+  if(b.x >= a.x + 26){
+    const mx = (a.x + b.x) / 2;
+    return 'M' + a.x + ' ' + a.y + 'L' + mx + ' ' + a.y + 'L' + mx + ' ' + b.y + 'L' + b.x + ' ' + b.y;
+  }
+  const yb = Math.max(a.y, b.y) + 40;
+  return 'M' + a.x + ' ' + a.y +
+         'L' + (a.x + 26) + ' ' + a.y +
+         'L' + (a.x + 26) + ' ' + yb +
+         'L' + (b.x - 26) + ' ' + yb +
+         'L' + (b.x - 26) + ' ' + b.y +
+         'L' + b.x + ' ' + b.y;
+}
+
+function rebuildAll(){
+  nodeLayer.textContent = '';
+  wireLayer.textContent = '';
+  for(const n of nodes) nodeLayer.appendChild(buildNode(n));
+  for(const w of wires){
+    if(!w.id) w.id = 'w' + (wseq++);
+    const s = nodeById(w.f), d = nodeById(w.t);
+    if(!s || !d) continue;
+    const a = pinWorld(s, 'out', w.fp || 0);
+    const b = pinWorld(d, 'in', w.tp);
+    const ox = s.dotOffset || 0;
+    const dPath = routePath({ x: a.x + ox, y: a.y }, b);
+    const cls = 'wire' + (s.type === 'CLOCK' ? ' clk' : '');
+    w.el = mk('path', { class: cls, d: dPath });
+    if(w.id === selectedWire) w.el.classList.add('selw');
+    wireLayer.appendChild(w.el);
+  }
+  // 透明粗线放在上层，专门用来点选
+  for(const w of wires){
+    if(!w.el) continue;
+    w.hit = mk('path', { class: 'wire-hit', d: w.el.getAttribute('d'), 'data-w': w.id });
+    wireLayer.appendChild(w.hit);
+  }
+  wiresDirty = false;
+  refreshSelection();
+  markPins();
+  clearHighlight();
+  statEl.textContent = nodes.length + ' 元件 · ' + wires.length + ' 连线';
+}
+
+/* 已连接的引脚亮起，一眼看出哪里还没接线 */
+function markPins(){
+  for(const n of nodes){
+    if(!n.el) continue;
+    for(const p of n.el.querySelectorAll('.pin')) p.classList.remove('wired');
+  }
+  for(const w of wires){
+    const s = nodeById(w.f), d = nodeById(w.t);
+    if(s && s.el){
+      const p = s.el.querySelector('.pin.out[data-pin="' + (w.fp || 0) + '"]');
+      if(p) p.classList.add('wired');
+    }
+    if(d && d.el){
+      const p = d.el.querySelector('.pin.in[data-pin="' + w.tp + '"]');
+      if(p) p.classList.add('wired');
+    }
+  }
+}
+
+/* 悬停高亮整条信号通路 */
+let hlSet = null;
+
+function highlightNet(id){
+  const nets = new Set();
+  const near = new Set([id]);
+  for(const w of wires){
+    if(w.f === id){ nets.add(w); near.add(w.t); }
+    if(w.t === id){ nets.add(w); near.add(w.f); }
+  }
+  hlSet = nets;
+  for(const w of wires) if(w.el) w.el.classList.toggle('hl', nets.has(w));
+  for(const n of nodes) if(n.el) n.el.classList.toggle('dim', !near.has(n.id));
+}
+
+function clearHighlight(){
+  if(!hlSet) return;
+  hlSet = null;
+  for(const w of wires) if(w.el) w.el.classList.remove('hl');
+  for(const n of nodes) if(n.el) n.el.classList.remove('dim');
+}
+
+function updateWirePaths(ids){
+  for(const w of wires){
+    if(ids && !ids.has(w.f) && !ids.has(w.t)) continue;
+    const s = nodeById(w.f), d = nodeById(w.t);
+    if(!s || !d || !w.el) continue;
+    const a = pinWorld(s, 'out', w.fp || 0);
+    const b = pinWorld(d, 'in', w.tp);
+    const ox = s.dotOffset || 0;
+    const dPath = routePath({ x: a.x + ox, y: a.y }, b);
+    w.el.setAttribute('d', dPath);
+    if(w.hit) w.hit.setAttribute('d', dPath);
+  }
+  wiresDirty = false;
+}
+
+function refreshSelection(){
+  for(const n of nodes){
+    if(n.el) n.el.classList.toggle('sel', selected.has(n.id));
+  }
+}
+
+function paint(idx){
+  for(const w of wires){
+    const s = idx.get(w.f);
+    const v = (s && s.out) ? s.out[w.fp || 0] : 0;
+    if(w.el) w.el.classList.toggle('on', !!v);
+  }
+  for(const n of nodes){
+    if(n.type === 'LAMP' && n.elLamp){
+      n.elLamp.classList.toggle('on', !!(n.in && n.in[0]));
+    }else if(n.type === 'INPUT' && n.elText){
+      n.elText.textContent = n.val ? '1' : '0';
+      n.el.classList.toggle('hot', !!n.val);
+    }else if(n.type === 'SEG' && n.elSegs){
+      const v = ((n.in[0] ? 1 : 0) + (n.in[1] ? 2 : 0) + (n.in[2] ? 4 : 0) + (n.in[3] ? 8 : 0)) % 16;
+      const m = SEG_MAP[v] || SEG_MAP[0];
+      for(let i = 0; i < 7; i++) n.elSegs[i].classList.toggle('on', !!m[i]);
+    }else if(n.type === 'CLOCK' && n.el){
+      n.el.classList.toggle('hot', !!(n.out && n.out[0]));
+    }
+  }
+}
+
+/* ================= 交互 ================= */
+function setPlacing(type){
+  placing = (placing === type) ? null : type;
+  for(const b of bar.querySelectorAll('button[data-t]')){
+    b.classList.toggle('active', b.dataset.t === placing);
+  }
+  stage.style.cursor = placing ? 'crosshair' : 'default';
+}
+
+function clearSelection(){
+  selected.clear();
+  refreshSelection();
+}
+
+/* 单条连线的选中与删除 */
+function selectWire(id){
+  selected.clear();
+  refreshSelection();
+  selectedWire = id;
+  for(const w of wires) if(w.el) w.el.classList.toggle('selw', w.id === id);
+}
+
+function clearWireSel(){
+  if(!selectedWire) return;
+  selectedWire = null;
+  for(const w of wires) if(w.el) w.el.classList.remove('selw');
+}
+
+function deleteWire(id){
+  wires = wires.filter(function(w){ return w.id !== id; });
+  selectedWire = null;
+  rebuildAll();
+  save();
+}
+
+/* 找某个节点上离给定点最近的输入引脚 */
+function nearestInputPin(n, wp){
+  const c = countIns(n);
+  let best = null, bd = Infinity;
+  for(let i = 0; i < c; i++){
+    const p = pinWorld(n, 'in', i);
+    const d = Math.hypot(wp.x - p.x, wp.y - p.y);
+    if(d < bd){ bd = d; best = { i: i, d: d }; }
+  }
+  return best;
+}
+
+function startLink(node, fp, wp){
+  endLink();
+  linking = { node: node, fp: fp, from: pinWorld(node, 'out', fp) };
+  if(node.dotOffset) linking.from.x += node.dotOffset;
+  const p = mk('path', { class: 'ghost', d: '' });
+  previewLayer.appendChild(p);
+  linking.el = p;
+  linking.el.setAttribute('d', 'M' + linking.from.x + ' ' + linking.from.y + 'L' + wp.x + ' ' + wp.y);
+  markTargets(true);
+}
+
+function endLink(){
+  if(linking && linking.el) linking.el.remove();
+  linking = null;
+  markTargets(false);
+}
+
+/* 拖线时把所有可用输入脚点亮，明确告诉玩家能接到哪 */
+function markTargets(on){
+  const all = nodeLayer.querySelectorAll('.pin.in');
+  for(const p of all) p.classList.toggle('target', !!on);
+}
+
+function finishLink(target, port){
+  if(!linking) return;
+  const src = linking.node;
+  const fp = linking.fp || 0;
+  if(src.id === target.id){ endLink(); return; }
+  wires = wires.filter(w => !(w.t === target.id && w.tp === port));
+  wires.push({ f: src.id, fp: fp, t: target.id, tp: port });
+  endLink();
+  rebuildAll();
+  markSaved();
+}
+
+function addNodeAt(type, x, y){
+  const n = createNode(type, x - T[type].w / 2, y - T[type].h / 2);
+  rebuildAll();
+  markSaved();
+  return n;
+}
+
+let hoverId = null;
+let hoverTimer = null;
+
+function onDown(e){
+  if(e.target.closest('#bar')) return;
+
+  // 触屏：记录活跃手指；两指按下进入缩放/平移手势
+  if(e.pointerType === 'touch'){
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if(pointers.size === 2){
+      dragging = null;
+      panning = null;
+      if(marquee){ if(marquee.el) marquee.el.remove(); marquee = null; }
+      if(linking) endLink();
+      hoverId = null;
+      if(hoverTimer){ clearTimeout(hoverTimer); hoverTimer = null; }
+      clearHighlight();
+      startPinch();
+      e.preventDefault();
+      return;
+    }
+    if(pointers.size > 2){ e.preventDefault(); return; }
+  }
+
+  const pin = e.target.closest ? e.target.closest('.pin') : null;
+  const nodeEl = e.target.closest ? e.target.closest('.node') : null;
+  const wh = e.target.closest ? e.target.closest('.wire-hit') : null;
+  const wp = toWorld(e.clientX, e.clientY);
+
+  // 点连线：单击选中，快速双击直接断开
+  if(wh && !placing){
+    const now = Date.now();
+    if(lastWireTap && lastWireTap.id === wh.dataset.w && now - lastWireTap.t < 340){
+      lastWireTap = null;
+      deleteWire(wh.dataset.w);
+    }else{
+      lastWireTap = { id: wh.dataset.w, t: now };
+      selectWire(wh.dataset.w);
+    }
+    e.preventDefault();
+    return;
+  }
+
+  if(pin || nodeEl){
+    hoverId = null;
+    if(hoverTimer){ clearTimeout(hoverTimer); hoverTimer = null; }
+    clearHighlight();
+    clearWireSel();
+  }
+  if(pin && nodeEl){
+    const n = nodeById(nodeEl.dataset.id);
+    if(!n) return;
+    if(pin.classList.contains('out')){
+      startLink(n, parseInt(pin.dataset.pin, 10) || 0, wp);
+    }else if(linking){
+      finishLink(n, parseInt(pin.dataset.pin, 10) || 0);
+    }
+    e.preventDefault();
+    return;
+  }
+
+  if(nodeEl){
+    const n = nodeById(nodeEl.dataset.id);
+    if(!n) return;
+    // 多选模式：点一下切换选中，不拖动
+    if(selectMode){
+      if(selected.has(n.id)) selected.delete(n.id);
+      else selected.add(n.id);
+      refreshSelection();
+      e.preventDefault();
+      return;
+    }
+    // 正在连线时点到元件本体：就近吸附到它的输入脚
+    if(linking){
+      const t = nearestInputPin(n, wp);
+      const lim = e.pointerType === 'touch' ? 56 : 40;
+      if(t && t.d < lim) finishLink(n, t.i);
+      else endLink();
+      e.preventDefault();
+      return;
+    }
+    if(!selected.has(n.id)){
+      if(!e.shiftKey) selected.clear();
+      selected.add(n.id);
+      refreshSelection();
+    }
+    const sel = nodes.filter(x => selected.has(x.id));
+    dragging = {
+      start: wp,
+      orig: sel.map(x => ({ n: x, x: x.x, y: x.y })),
+      moved: false,
+      th: e.pointerType === 'touch' ? 9 : 3
+    };
+    e.preventDefault();
+    return;
+  }
+
+  if(placing){
+    addNodeAt(placing, wp.x, wp.y);
+    if(!e.shiftKey) setPlacing(null);
+    e.preventDefault();
+    return;
+  }
+
+  if(e.shiftKey || selectMode){
+    marquee = { x0: wp.x, y0: wp.y, el: mk('rect', { class: 'marquee', x: wp.x, y: wp.y, width: 0, height: 0 }) };
+    previewLayer.appendChild(marquee.el);
+    clearSelection();
+  }else{
+    clearSelection();
+    panning = { sx: e.clientX, sy: e.clientY, px: panX, py: panY };
+    stage.style.cursor = 'grabbing';
+  }
+  e.preventDefault();
+}
+
+function onMove(e){
+  if(e.pointerType === 'touch'){
+    if(pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if(pinch){ updatePinch(); return; }
+  }
+  const wp = toWorld(e.clientX, e.clientY);
+
+  if(linking && linking.el){
+    linking.el.setAttribute('d', 'M' + linking.from.x + ' ' + linking.from.y + 'L' + wp.x + ' ' + wp.y);
+    const over = e.target.closest ? e.target.closest('.pin.in') : null;
+    for(const p of document.querySelectorAll('.pin.hot')) p.classList.remove('hot');
+    if(over) over.classList.add('hot');
+    return;
+  }
+
+  if(dragging){
+    const dx = wp.x - dragging.start.x;
+    const dy = wp.y - dragging.start.y;
+    const th = (dragging.th || 3) / scale;
+    if(Math.abs(dx) > th || Math.abs(dy) > th) dragging.moved = true;
+    for(const o of dragging.orig){
+      o.n.x = snap(o.x + dx);
+      o.n.y = snap(o.y + dy);
+      o.n.el.setAttribute('transform', 'translate(' + o.n.x + ',' + o.n.y + ')');
+    }
+    const ids = new Set();
+    for(const o of dragging.orig) ids.add(o.n.id);
+    updateWirePaths(ids);
+    return;
+  }
+
+  if(panning){
+    panX = panning.px + (e.clientX - panning.sx);
+    panY = panning.py + (e.clientY - panning.sy);
+    applyView();
+    return;
+  }
+
+  if(marquee){
+    const x = Math.min(wp.x, marquee.x0), y = Math.min(wp.y, marquee.y0);
+    const w = Math.abs(wp.x - marquee.x0), h = Math.abs(wp.y - marquee.y0);
+    marquee.el.setAttribute('x', x);
+    marquee.el.setAttribute('y', y);
+    marquee.el.setAttribute('width', w);
+    marquee.el.setAttribute('height', h);
+    return;
+  }
+
+  // 空闲时：指针在元件上停一会儿才高亮，避免扫过去就闪（触屏不触发）
+  if(e.pointerType === 'touch') return;
+  const g = e.target.closest ? e.target.closest('.node') : null;
+  const id = g ? g.dataset.id : null;
+  if(id !== hoverId){
+    hoverId = id;
+    if(hoverTimer){ clearTimeout(hoverTimer); hoverTimer = null; }
+    if(!id){
+      clearHighlight();
+    }else{
+      hoverTimer = setTimeout(function(){
+        hoverTimer = null;
+        if(hoverId === id) highlightNet(id);
+      }, 420);
+    }
+  }
+}
+
+function onUp(e){
+  if(e.pointerType === 'touch'){
+    pointers.delete(e.pointerId);
+    if(pinch && pointers.size < 2) pinch = null;
+  }
+  if(dragging){
+    const d = dragging;
+    dragging = null;
+    if(!d.moved && d.orig.length === 1 && d.orig[0].n.type === 'INPUT'){
+      d.orig[0].n.val = d.orig[0].n.val ? 0 : 1;
+      markSaved();
+    }
+    if(d.moved) markSaved();
+  }
+  if(panning){ panning = null; stage.style.cursor = placing ? 'crosshair' : 'default'; }
+  if(marquee){
+    const m = marquee;
+    const r = m.el.getBBox();
+    selected.clear();
+    for(const n of nodes){
+      const s = sizeOf(n);
+      if(s.w > 0 && n.x + s.w > r.x && n.x < r.x + r.width && n.y + s.h > r.y && n.y < r.y + r.height){
+        selected.add(n.id);
+      }
+    }
+    refreshSelection();
+    m.el.remove();
+    marquee = null;
+  }
+  if(linking){
+    // 松手时按距离吸附最近的输入脚，比要求精确点中引脚宽容得多
+    const wp2 = toWorld(e.clientX, e.clientY);
+    let best = null, bd = e.pointerType === 'touch' ? 46 : 28;
+    for(const n of nodes){
+      if(n.id === linking.node.id) continue;
+      const t = nearestInputPin(n, wp2);
+      if(t && t.d < bd){ bd = t.d; best = { n: n, i: t.i }; }
+    }
+    if(best) finishLink(best.n, best.i);
+    else endLink();
+  }
+}
+
+/* 双指缩放：以两指中点为锚，顺带支持平移 */
+function startPinch(){
+  const arr = Array.from(pointers.values());
+  if(arr.length < 2) return;
+  const a = arr[0], b = arr[1];
+  pinch = {
+    d0: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+    cx: (a.x + b.x) / 2,
+    cy: (a.y + b.y) / 2,
+    s0: scale,
+    px0: panX,
+    py0: panY
+  };
+}
+
+function updatePinch(){
+  if(!pinch || pointers.size < 2) return;
+  const arr = Array.from(pointers.values());
+  const a = arr[0], b = arr[1];
+  const d = Math.hypot(a.x - b.x, a.y - b.y);
+  const cx = (a.x + b.x) / 2;
+  const cy = (a.y + b.y) / 2;
+  const ns = clamp(pinch.s0 * (d / pinch.d0), 0.3, 2.5);
+  const r = stage.getBoundingClientRect();
+  const ax = (pinch.cx - r.left - pinch.px0) / pinch.s0;
+  const ay = (pinch.cy - r.top - pinch.py0) / pinch.s0;
+  scale = ns;
+  panX = (cx - r.left) - ax * ns;
+  panY = (cy - r.top) - ay * ns;
+  applyView();
+}
+
+/* 删除 / 复制选中内容（工具栏按钮与快捷键共用） */
+function deleteSelection(){
+  if(selectedWire){ deleteWire(selectedWire); return true; }
+  if(selected.size){
+    nodes = nodes.filter(n => !selected.has(n.id));
+    wires = wires.filter(w => !selected.has(w.f) && !selected.has(w.t));
+    selected.clear();
+    rebuildAll();
+    markSaved();
+    return true;
+  }
+  return false;
+}
+
+function duplicateSelection(){
+  if(!selected.size){ alert('先点选要复制的元件（或打开「多选」再选）。'); return; }
+  doCopy();
+  doPaste();
+}
+
+stage.addEventListener('pointerdown', onDown);
+stage.addEventListener('pointermove', onMove);
+window.addEventListener('pointerup', onUp);
+window.addEventListener('pointercancel', onUp);
+stage.addEventListener('pointerleave', function(){
+  hoverId = null;
+  if(hoverTimer){ clearTimeout(hoverTimer); hoverTimer = null; }
+  clearHighlight();
+});
+stage.addEventListener('contextmenu', function(e){
+  e.preventDefault();
+  const wh = e.target.closest ? e.target.closest('.wire-hit') : null;
+  if(wh) deleteWire(wh.dataset.w);
+});
+
+stage.addEventListener('wheel', function(e){
+  e.preventDefault();
+  const r = stage.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  const old = scale;
+  scale = clamp(scale * (e.deltaY < 0 ? 1.12 : 1 / 1.12), 0.35, 2.2);
+  panX = mx - (mx - panX) * (scale / old);
+  panY = my - (my - panY) * (scale / old);
+  applyView();
+}, { passive: false });
+
+window.addEventListener('keydown', function(e){
+  const k = e.key;
+  if(k === 'Escape'){ setPlacing(null); endLink(); clearSelection(); clearWireSel(); }
+  if(k === 'Delete' || k === 'Backspace'){
+    if(deleteSelection()) e.preventDefault();
+  }
+  if((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'c'){ doCopy(); e.preventDefault(); }
+  if((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'v'){ doPaste(); e.preventDefault(); }
+  if((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'g'){
+    if(e.shiftKey) doUnpack(); else doPack();
+    e.preventDefault();
+  }
+  if((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'a'){
+    for(const n of nodes) selected.add(n.id);
+    refreshSelection();
+    e.preventDefault();
+  }
+});
+
+/* ================= 复制粘贴 ================= */
+function doCopy(){
+  const sel = nodes.filter(n => selected.has(n.id));
+  if(!sel.length) return;
+  const ids = new Set(sel.map(n => n.id));
+  clipboard = {
+    ids: sel.map(n => n.id),
+    nodes: sel.map(function(n){
+      const o = { type: n.type, x: n.x, y: n.y, val: n.val, freq: n.freq };
+      if(n.type === 'SUB'){
+        o.name = n.name; o.w = n.w; o.h = n.h;
+        o.insN = n.insN; o.outsN = n.outsN;
+        o.defv = JSON.parse(JSON.stringify(n.defv));
+        o.inside = JSON.parse(JSON.stringify(n.inside));
+      }
+      return o;
+    }),
+    wires: wires.filter(w => ids.has(w.f) && ids.has(w.t)).map(w => ({ f: w.f, fp: w.fp || 0, t: w.t, tp: w.tp }))
+  };
+}
+
+function doPaste(){
+  if(!clipboard) return;
+  const map = {};
+  const newIds = [];
+  for(let i = 0; i < clipboard.nodes.length; i++){
+    const src = clipboard.nodes[i];
+    const n = createNode(src.type, src.x + 48, src.y + 48);
+    n.val = src.val || 0;
+    n.freq = src.freq || 2;
+    if(src.type === 'SUB'){
+      n.name = src.name; n.w = src.w; n.h = src.h;
+      n.insN = src.insN; n.outsN = src.outsN;
+      n.defv = JSON.parse(JSON.stringify(src.defv));
+      n.inside = JSON.parse(JSON.stringify(src.inside));
+      n.in = new Array(src.insN || 0).fill(0);
+      n.out = new Array(src.outsN || 0).fill(0);
+    }
+    map[clipboard.ids[i]] = n.id;
+    newIds.push(n.id);
+  }
+  for(const w of clipboard.wires){
+    if(map[w.f] && map[w.t]) wires.push({ f: map[w.f], fp: w.fp || 0, t: map[w.t], tp: w.tp });
+  }
+  selected.clear();
+  for(const id of newIds) selected.add(id);
+  rebuildAll();
+  markSaved();
+}
+
+/* ================= 存档 ================= */
+const SAVE_KEY = 'logicbox.sandbox.v1';
+let saveTimer = null;
+
+function markSaved(){
+  if(saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 600);
+}
+
+function save(){
+  try{
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      v: 1,
+      nodes: nodes.map(function(n){
+        const o = { id: n.id, type: n.type, x: n.x, y: n.y, val: n.val, freq: n.freq, q: n.q };
+        if(n.type === 'SUB'){
+          o.name = n.name; o.w = n.w; o.h = n.h;
+          o.insN = n.insN; o.outsN = n.outsN;
+          o.defv = n.defv;
+          o.inside = n.inside;
+        }
+        return o;
+      }),
+      wires: wires.map(function(w){ return { f: w.f, fp: w.fp || 0, t: w.t, tp: w.tp }; }),
+      seq, panX, panY, scale
+    }));
+  }catch(err){}
+}
+
+function load(){
+  try{
+    const raw = localStorage.getItem(SAVE_KEY);
+    if(!raw) return false;
+    const d = JSON.parse(raw);
+    if(!d || !d.nodes) return false;
+    nodes = [];
+    wires = [];
+    seq = d.seq || 1;
+    for(const s of d.nodes){
+      const n = { id: s.id, type: s.type, x: s.x, y: s.y, in: [], out: [0], val: s.val || 0, q: s.q || 0, lastClk: 0, freq: s.freq || 2 };
+      if(s.type === 'SUB'){
+        n.name = s.name || '子电路';
+        n.w = s.w; n.h = s.h;
+        n.insN = s.insN; n.outsN = s.outsN;
+        n.defv = s.defv;
+        n.inside = s.inside;
+        n.in = new Array(s.insN || 0).fill(0);
+        n.out = new Array(s.outsN || 0).fill(0);
+      }
+      nodes.push(n);
+    }
+    for(const w of d.wires) wires.push({ f: w.f, fp: w.fp || 0, t: w.t, tp: w.tp });
+    panX = d.panX || 0; panY = d.panY || 0; scale = d.scale || 1;
+    return true;
+  }catch(err){ return false; }
+}
+
+/* ================= 工具栏 ================= */
+const GROUPS = [
+  ['输入', ['INPUT','CLOCK']],
+  ['逻辑', ['AND','OR','NOT','XOR','NAND','NOR']],
+  ['时序', ['DFF']],
+  ['输出', ['LAMP','SEG']]
+];
+
+function buildBar(){
+  const picks = document.createElement('div');
+  picks.className = 'picks';
+
+  for(const [name, list] of GROUPS){
+    const g = document.createElement('span');
+    g.className = 'grp';
+    g.textContent = name;
+    picks.appendChild(g);
+    for(const t of list){
+      const b = document.createElement('button');
+      b.dataset.t = t;
+      b.title = T[t].label;
+      b.innerHTML = '<b>' + T[t].icon + '</b><i>' + T[t].label + '</i>';
+      const ic = b.querySelector('b');
+      if(ic && COLOR[t]) ic.style.color = COLOR[t];
+      b.addEventListener('click', function(){ setPlacing(t); });
+      picks.appendChild(b);
+    }
+  }
+  bar.appendChild(picks);
+
+  const toolsEl = document.createElement('div');
+  toolsEl.className = 'tools';
+
+  const tools = [
+    ['多选', 'multi', '▦'],
+    ['删除', 'del', '✕'],
+    ['复制', 'dup', '⧉'],
+    ['封装', 'pack', '▣'],
+    ['展开', 'unpack', '▢'],
+    ['示例', 'examples', '▤'],
+    ['清空', 'clear', '⌫']
+  ];
+  for(const t of tools){
+    const b = document.createElement('button');
+    b.className = 'tool';
+    b.title = t[0];
+    b.innerHTML = '<b>' + t[2] + '</b><i>' + t[0] + '</i>';
+    b.addEventListener('click', function(){
+      if(t[1] === 'multi'){
+        selectMode = !selectMode;
+        b.classList.toggle('active', selectMode);
+        if(selectMode && placing) setPlacing(null);
+        return;
+      }
+      if(t[1] === 'del'){
+        if(!deleteSelection()) alert('先选中要删除的元件或连线。');
+        return;
+      }
+      if(t[1] === 'dup'){ duplicateSelection(); return; }
+      if(t[1] === 'clear'){ doClear(); return; }
+      if(t[1] === 'pack'){ doPack(); return; }
+      if(t[1] === 'unpack'){ doUnpack(); return; }
+      doExamples();
+    });
+    toolsEl.appendChild(b);
+  }
+  bar.appendChild(toolsEl);
+}
+
+function doClear(){
+  if(!confirm('清空画布？当前电路会丢失。')) return;
+  nodes = []; wires = []; selected.clear(); seq = 1;
+  rebuildAll(); save();
+}
+
+/* ================= 封装成子电路 ================= */
+function doPack(){
+  if(selected.size < 2){ alert('先用 Shift+拖动 框选至少两个元件。'); return; }
+  const sel = new Set(selected);
+  const inner = nodes.filter(function(n){ return sel.has(n.id); });
+  for(const n of inner){
+    if(n.type === 'SUB'){
+      alert('选区内含有子电路，暂不支持套娃。请先换一组元件。');
+      return;
+    }
+  }
+
+  const win = [], wout = [];
+  for(const w of wires){
+    const si = sel.has(w.f), ti = sel.has(w.t);
+    if(!si && ti) win.push(w);
+    else if(si && !ti) wout.push(w);
+  }
+
+  // 输入端口按「外部信号源」分组，同一根线分叉进多个门只算一个端口
+  const inOrder = [], inMap = new Map();
+  for(const w of win){
+    const k = w.f + ':' + (w.fp || 0);
+    if(!inMap.has(k)){
+      inMap.set(k, inOrder.length);
+      inOrder.push({ extF: w.f, extFp: w.fp || 0, targets: [] });
+    }
+    inOrder[inMap.get(k)].targets.push({ node: w.t, port: w.tp });
+  }
+
+  // 输出端口按「内部输出引脚」分组
+  const outOrder = [], outMap = new Map();
+  for(const w of wout){
+    const k = w.f + ':' + (w.fp || 0);
+    if(!outMap.has(k)){
+      outMap.set(k, outOrder.length);
+      outOrder.push({ node: w.f, port: w.fp || 0, targets: [] });
+    }
+    outOrder[outMap.get(k)].targets.push({ t: w.t, tp: w.tp });
+  }
+
+  if(!inOrder.length || !outOrder.length){
+    alert('这组元件需要至少一条输入线和一条输出线连到外面，才能识别端口。');
+    return;
+  }
+
+  const name = prompt('给这个子电路起个名字：', '子电路');
+  if(!name) return;
+
+  const innerWires = wires
+    .filter(function(w){ return sel.has(w.f) && sel.has(w.t); })
+    .map(function(w){ return { f: w.f, t: w.t, tp: w.tp, fp: w.fp || 0 }; });
+
+  let minX = Infinity, minY = Infinity;
+  for(const n of inner){
+    minX = Math.min(minX, n.x);
+    minY = Math.min(minY, n.y);
+  }
+
+  const nIn = inOrder.length, nOut = outOrder.length;
+  const wSub = Math.max(96, name.length * 14 + 30);
+  const hSub = Math.max(72, Math.max(nIn, nOut) * 26 + 20);
+
+  const subId = 'n' + (seq++);
+  const sub = {
+    id: subId,
+    type: 'SUB',
+    x: snap(minX), y: snap(minY),
+    w: wSub, h: hSub,
+    insN: nIn, outsN: nOut,
+    name: name,
+    in: new Array(nIn).fill(0),
+    out: new Array(nOut).fill(0),
+    defv: { ins: inOrder, outs: outOrder },
+    inside: {
+      nodes: inner.map(function(n){
+        return {
+          id: n.id, type: n.type,
+          x: n.x - minX, y: n.y - minY,
+          in: [], out: [0], val: n.val || 0, q: n.q || 0, lastClk: 0, freq: n.freq || 2
+        };
+      }),
+      wires: innerWires
+    }
+  };
+
+  const keep = [];
+  for(const w of wires){
+    const si = sel.has(w.f), ti = sel.has(w.t);
+    if(!si && !ti) keep.push(w);
+  }
+  for(let i = 0; i < inOrder.length; i++){
+    keep.push({ f: inOrder[i].extF, fp: inOrder[i].extFp, t: subId, tp: i });
+  }
+  for(let i = 0; i < outOrder.length; i++){
+    for(const tg of outOrder[i].targets){
+      keep.push({ f: subId, fp: i, t: tg.t, tp: tg.tp });
+    }
+  }
+
+  nodes = nodes.filter(function(n){ return !sel.has(n.id); });
+  nodes.push(sub);
+  wires = keep;
+  selected.clear();
+  selected.add(subId);
+  rebuildAll();
+  save();
+}
+
+/* 展开子电路，还原成原始元件 */
+function doUnpack(){
+  const subs = nodes.filter(function(n){ return selected.has(n.id) && n.type === 'SUB'; });
+  if(!subs.length){ alert('先选中一个子电路方块，再点展开。'); return; }
+  for(const sub of subs){
+    const def = sub.defv, inside = sub.inside;
+    if(!def || !inside) continue;
+    const map = {};
+    for(const nd of inside.nodes){
+      const nn = createNode(nd.type, sub.x + nd.x, sub.y + nd.y);
+      nn.val = nd.val || 0;
+      nn.freq = nd.freq || 2;
+      nn.q = nd.q || 0;
+      map[nd.id] = nn.id;
+    }
+    for(const w of inside.wires){
+      if(map[w.f] && map[w.t]){
+        wires.push({ f: map[w.f], fp: w.fp || 0, t: map[w.t], tp: w.tp });
+      }
+    }
+    const snapshot = wires.slice();
+    for(const w of snapshot){
+      if(w.t === sub.id){
+        const g = def.ins[w.tp];
+        const ts = (g && g.targets) ? g.targets : [g];
+        for(const tg of ts){
+          if(map[tg.node]) wires.push({ f: w.f, fp: w.fp || 0, t: map[tg.node], tp: tg.port });
+        }
+      }
+    }
+    for(const w of snapshot){
+      if(w.f === sub.id){
+        const p = def.outs[w.fp || 0];
+        if(p && map[p.node]) wires.push({ f: map[p.node], fp: p.port || 0, t: w.t, tp: w.tp });
+      }
+    }
+    wires = wires.filter(function(w){ return w.f !== sub.id && w.t !== sub.id; });
+    nodes = nodes.filter(function(n){ return n.id !== sub.id; });
+  }
+  selected.clear();
+  rebuildAll();
+  save();
+}
+
+/* ================= 示例电路 ================= */
+const EXAMPLES = {
+  '闪烁灯': function(){
+    return {
+      nodes: [
+        { type: 'CLOCK', x: 260, y: 180, freq: 2 },
+        { type: 'LAMP', x: 440, y: 180 }
+      ],
+      wires: [{ f: 0, t: 1, tp: 0 }]
+    };
+  },
+  '半加器': function(){
+    return {
+      nodes: [
+        { type: 'INPUT', x: 120, y: 140, val: 1 },
+        { type: 'INPUT', x: 120, y: 260, val: 0 },
+        { type: 'XOR', x: 290, y: 126 },
+        { type: 'AND', x: 290, y: 250 },
+        { type: 'LAMP', x: 440, y: 126 },
+        { type: 'LAMP', x: 440, y: 250 }
+      ],
+      wires: [
+        { f: 0, t: 2, tp: 0 }, { f: 1, t: 2, tp: 1 },
+        { f: 0, t: 3, tp: 0 }, { f: 1, t: 3, tp: 1 },
+        { f: 2, t: 4, tp: 0 }, { f: 3, t: 5, tp: 0 }
+      ]
+    };
+  },
+  'S-R 锁存器': function(){
+    return {
+      nodes: [
+        { type: 'INPUT', x: 110, y: 150, val: 0 },
+        { type: 'INPUT', x: 110, y: 300, val: 0 },
+        { type: 'NOR', x: 300, y: 140 },
+        { type: 'NOR', x: 300, y: 290 },
+        { type: 'LAMP', x: 500, y: 140 }
+      ],
+      wires: [
+        { f: 0, t: 2, tp: 0 },
+        { f: 1, t: 3, tp: 1 },
+        { f: 2, t: 3, tp: 0 },
+        { f: 3, t: 2, tp: 1 },
+        { f: 2, t: 4, tp: 0 }
+      ]
+    };
+  },
+  '4 位计数器': function(){
+    const N = [], W = [];
+    N.push({ type: 'CLOCK', x: 60, y: 196, freq: 2 });      // 0
+    for(let b = 0; b < 4; b++){
+      const x = 150 + b * 195;
+      N.push({ type: 'DFF', x: x, y: 190 });                // 1..4
+      N.push({ type: 'NOT', x: x + 96, y: 197 });           // 5..8
+      N.push({ type: 'LAMP', x: x, y: 320 });               // 9..12
+    }
+    N.push({ type: 'SEG', x: 950, y: 180 });                // 13
+    for(let b = 0; b < 4; b++){
+      const dff = 1 + b * 3, not = 2 + b * 3, lamp = 3 + b * 3;
+      W.push({ f: not, t: dff, tp: 0 });
+      W.push({ f: dff, t: not, tp: 0 });
+      W.push({ f: dff, t: lamp, tp: 0 });
+    }
+    W.push({ f: 0, t: 1, tp: 1 });
+    for(let b = 1; b < 4; b++) W.push({ f: 1 + (b - 1) * 3, t: 1 + b * 3, tp: 1 });
+    for(let b = 0; b < 4; b++) W.push({ f: 1 + b * 3, t: 13, tp: b });
+    return { nodes: N, wires: W };
+  }
+};
+
+function doExamples(){
+  const names = Object.keys(EXAMPLES);
+  const pick = prompt('载入示例（会替换当前画布）：\n\n' + names.map((n, i) => (i + 1) + '. ' + n).join('\n') + '\n\n输入序号：');
+  if(!pick) return;
+  const idx = parseInt(pick, 10) - 1;
+  const name = names[idx];
+  if(!name) return;
+  const def = EXAMPLES[name]();
+  nodes = []; wires = []; selected.clear(); seq = 1;
+  const map = [];
+  for(const s of def.nodes){
+    const n = createNode(s.type, s.x, s.y);
+    if(s.val !== undefined) n.val = s.val;
+    if(s.freq) n.freq = s.freq;
+    map.push(n.id);
+  }
+  for(const w of def.wires){
+    wires.push({ f: map[w.f], t: map[w.t], tp: w.tp });
+  }
+  panX = 40; panY = 40; scale = 1;
+  applyView();
+  rebuildAll();
+  save();
+}
+
+/* ================= 主循环 ================= */
+let lastStat = 0;
+function frame(t){
+  requestAnimationFrame(frame);
+  const idx = new Map();
+  for(let i = 0; i < nodes.length; i++) idx.set(nodes[i].id, nodes[i]);
+  evaluate(t, idx);
+  paint(idx);
+  if(t - lastStat > 400){
+    lastStat = t;
+    statEl.textContent = nodes.length + ' 元件 · ' + wires.length + ' 连线';
+  }
+}
+
+/* ================= 启动 ================= */
+buildBar();
+if(!load()){
+  const def = EXAMPLES['半加器']();
+  nodes = []; wires = [];
+  const map = [];
+  for(const s of def.nodes){
+    const n = createNode(s.type, s.x, s.y);
+    if(s.val !== undefined) n.val = s.val;
+    map.push(n.id);
+  }
+  for(const w of def.wires) wires.push({ f: map[w.f], t: map[w.t], tp: w.tp });
+  panX = 60; panY = 90;
+}
+applyView();
+rebuildAll();
+requestAnimationFrame(frame);
+
+window.addEventListener('resize', function(){ applyView(); });
+window.addEventListener('beforeunload', save);
+
+})();
+</script>
+</body>
+</html>

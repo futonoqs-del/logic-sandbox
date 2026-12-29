@@ -1,0 +1,11 @@
+# WorkBuddy 内部数据
+.workbuddy/
+
+# 本地原型，暂不上传
+/river-valley.html
+/stardust-hunter.html
+
+# 系统 / 编辑器
+.DS_Store
+Thumbs.db
+*.log
